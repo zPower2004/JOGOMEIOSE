@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Divisão Celular - O Jogo</title>
+  <style>
+    body {
+      margin: 0; padding: 0;
+      font-family: Arial, sans-serif;
+      background-color: #f0f0f0;
+      overflow: hidden;
+      user-select: none;
+    }
+    #gameMenu, #gameContainer {
+      position: absolute; top: 0; left: 0;
+      width: 100vw; height: 100vh;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      background-color: #d0f0ff;
+    }
+    #gameMenu {
+      z-index: 10;
+    }
+    button {
+      padding: 12px 28px;
+      font-size: 18px;
+      margin: 10px;
+      border: none;
+      border-radius: 8px;
+      background-color: #4CAF50;
+      color: white;
+      cursor: pointer;
+      min-width: 200px;
+      transition: background-color 0.3s;
+    }
+    button:disabled {
+      background-color: #999;
+      cursor: not-allowed;
+    }
+    canvas {
+      background-color: white;
+      border: 2px solid black;
+      display: block;
+      margin: 0 auto;
+      touch-action: none;
+    }
+    #msgBox {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #fff8dc;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      padding: 10px 20px;
+      font-size: 16px;
+      display: none;
+      box-shadow: 2px 2px 5px rgba(0,0,0,0.2);
+      z-index: 20;
+      max-width: 90vw;
+      text-align: center;
+      user-select:none;
+    }
+  </style>
+</head>
+<body>
+  <div id="gameMenu">
+    <h1>Divisão Celular: O Jogo</h1>
+    <button id="btnMetafase">Fase 1 - Metáfase</button>
+    <button id="btnAnafase" disabled>Fase 2 - Anáfase</button>
+    <button id="btnTelofase" disabled>Fase 3 - Telófase</button>
+    <button id="btnMeiose1" disabled>Fase 4 - Meiose I</button>
+    <button id="btnMeiose2" disabled>Fase 5 - Meiose II</button>
+  </div>
+
+  <div id="gameContainer" style="display:none; position:relative;">
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    <div id="msgBox"></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const msgBox = document.getElementById('msgBox');
+    const gameMenu = document.getElementById('gameMenu');
+    const gameContainer = document.getElementById('gameContainer');
+
+    // Controle das fases e progresso
+    let currentPhase = null;
+    const gameProgress = {
+      metafase: false,
+      anafase: false,
+      telofase: false,
+      meiose1: false,
+      meiose2: false,
+    };
+
+    // Ajuste clique no canvas com escala correta
+    function getMousePos(evt) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (evt.clientX - rect.left) * (canvas.width / rect.width),
+        y: (evt.clientY - rect.top) * (canvas.height / rect.height)
+      };
+    }
+
+    // --- METÁFASE ---
+    let chromosomesMetafase = [];
+    let draggingIndex = null, dragOffsetX = 0, dragOffsetY = 0;
+    const centerLine = canvas.height / 2;
+    const snapRangeMetafase = 40;
+    let successMetafase = false;
+
+    function resetMetafase(){
+      chromosomesMetafase = Array.from({length:6}, (_,i) => ({
+        x: 100 + i * 100,
+        y: 100 + Math.random()*300,
+        width: 20,
+        height: 80,
+        dragging: false
+      }));
+      draggingIndex = null;
+      successMetafase = false;
+      msgBox.style.display = 'none';
+    }
+
+    function drawMetafase(){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+
+      // Linha central - placa equatorial
+      ctx.beginPath();
+      ctx.moveTo(0, centerLine);
+      ctx.lineTo(canvas.width, centerLine);
+      ctx.strokeStyle = '#3fa0ff';
+      ctx.setLineDash([6,4]);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1;
+      ctx.fillStyle = '#3fa0ff';
+      ctx.font = '16px Arial';
+      ctx.fillText('Placa Equatorial', 10, centerLine - 10);
+
+      // Cromossomos
+      chromosomesMetafase.forEach(c => {
+        ctx.fillStyle = 'purple';
+        ctx.fillRect(c.x, c.y, c.width, c.height);
+      });
+
+      // Verifica sucesso
+      if(!successMetafase && chromosomesMetafase.every(c => Math.abs(c.y + c.height/2 - centerLine) < snapRangeMetafase)){
+        successMetafase = true;
+        setTimeout(() => {
+          alert('✅ Metáfase concluída! Pronto para a Anáfase.');
+          markPhaseComplete('metafase');
+          showMenu();
+        }, 100);
+      }
+    }
+
+    // --- ANÁFASE ---
+    const poleMargin = 50;
+    const poleRadius = 10;
+    const snapDistanceAnafase = 30;
+    let successAnafase = false;
+
+    let chromosomesAnafase = [];
+
+    function resetAnafase(){
+      chromosomesAnafase = Array.from({length:4}, (_,i) => ({
+        x: canvas.width/2 - 10,
+        y: 150 + i * 100,
+        width: 20,
+        height: 10,
+        side: i % 2 === 0 ? 'left' : 'right',
+        snapped: false
+      }));
+      successAnafase = false;
+      msgBox.style.display = 'block';
+      msgBox.innerText = '👨‍🔬 Dica: Arraste os centrômeros para os polos corretos!';
+      draggingIndex = null;
+    }
+
+    function drawAnafase(){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+
+      // Fundo da célula
+      ctx.fillStyle = '#cdefff';
+      ctx.fillRect(poleMargin, 0, canvas.width - poleMargin*2, canvas.height);
+
+      // Polos
+      ctx.fillStyle = '#0066cc';
+      ctx.beginPath();
+      ctx.arc(poleMargin, canvas.height/2, poleRadius, 0, Math.PI*2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(canvas.width - poleMargin, canvas.height/2, poleRadius, 0, Math.PI*2);
+      ctx.fill();
+
+      // Texto polos
+      ctx.font = '14px Arial';
+      ctx.fillStyle = 'black';
+      ctx.fillText('Polo esquerdo', poleMargin - 40, canvas.height/2 - 20);
+      ctx.fillText('Polo direito', canvas.width - poleMargin - 80, canvas.height/2 - 20);
+
+      // Microtúbulos e cromossomos
+      chromosomesAnafase.forEach(c => {
+        // Fibras
+        ctx.strokeStyle = '#00aa00';
+        ctx.beginPath();
+        const targetX = c.side === 'left' ? poleMargin : canvas.width - poleMargin;
+        ctx.moveTo(targetX, canvas.height/2);
+        ctx.lineTo(c.x + c.width/2, c.y + c.height/2);
+        ctx.stroke();
+
+        // Cromossomos
+        ctx.fillStyle = c.side === 'left' ? '#9933cc' : '#ff6600';
+        ctx.fillRect(c.x, c.y, c.width, c.height);
+      });
+
+      chromosomesAnafase.forEach(c => {
+        const targetX = c.side === 'left' ? poleMargin : canvas.width - poleMargin;
+        c.snapped = Math.abs(c.x - targetX) < snapDistanceAnafase;
+      });
+
+      if(!successAnafase && chromosomesAnafase.every(c => c.snapped)){
+        successAnafase = true;
+        alert('🎉 Anáfase concluída! Pronto para a Telófase!');
+        markPhaseComplete('anafase');
+        showMenu();
+      }
+    }
+
+    // --- TELÓFASE ---
+    let telophaseNuclei = [];
+    let telophaseDaughterCells = [];
+    let draggingTelofaseIndex = null;
+    let offsetTelofaseX = 0;
+    let offsetTelofaseY = 0;
+
+    function resetTelofase(){
+      // Células filhas (fixas)
+      telophaseDaughterCells = [
+        {x: canvas.width/4 - 75, y: canvas.height/2 - 50, width: 150, height: 200},
+        {x: canvas.width*3/4 - 75, y: canvas.height/2 - 50, width: 150, height: 200}
+      ];
+
+      // Núcleos começam longe das células (fora da tela à esquerda e direita)
+      telophaseNuclei = [
+        {x: 10, y: 50, radius: 50, dragging:false, targetCell: 0},
+        {x: canvas.width - 60, y: canvas.height - 150, radius: 50, dragging:false, targetCell: 1}
+      ];
+      draggingTelofaseIndex = null;
+      msgBox.style.display = 'block';
+      msgBox.innerText = '🎯 Telófase: Arraste os núcleos para dentro das células correspondentes.';
+    }
+
+    function drawTelofase(){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+
+      // Fundo célula
+      ctx.fillStyle = '#dfffe0';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+
+      // Células filhas
+      telophaseDaughterCells.forEach(cell => {
+        ctx.fillStyle = '#aaddaa';
+        ctx.fillRect(cell.x, cell.y, cell.width, cell.height);
+        ctx.strokeStyle = '#66aa66';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(cell.x, cell.y, cell.width, cell.height);
+      });
+
+      // Núcleos (arrastáveis)
+      telophaseNuclei.forEach((nuc,i) => {
+        ctx.beginPath();
+        ctx.fillStyle = '#668866';
+        ctx.strokeStyle = '#335533';
+        ctx.lineWidth = 2;
+        ctx.arc(nuc.x, nuc.y, nuc.radius, 0, Math.PI*2);
+        ctx.fill();
+        ctx.stroke();
+      });
+    }
+
+    // --- MEIOSE I ---
+    let chromosomesMeiose1 = [];
+    let draggingMeiose1Index = null;
+    let offsetMeioseX = 0;
+    let offsetMeioseY = 0;
+
+    function resetMeiose1(){
+      // Células (fixas)
+      // já no draw
+      // cromossomos começam longe das células (topo e canto)
+      chromosomesMeiose1 = [
+        {x: 50, y: 20, width: 20, height: 80, color:'#cc0000', pair:'A', dragging:false},
+        {x: 100, y: 20, width: 20, height: 80, color:'#990000', pair:'A', dragging:false},
+        {x: canvas.width - 150, y: 20, width: 20, height: 80, color:'#0000cc', pair:'B', dragging:false},
+        {x: canvas.width - 100, y: 20, width: 20, height: 80, color:'#000099', pair:'B', dragging:false},
+      ];
+      draggingMeiose1Index = null;
+      msgBox.style.display = 'block';
+      msgBox.innerText = '🎯 Meiose I: Arraste os cromossomos para dentro das células correspondentes (rosa e azul).';
+    }
+
+    function drawMeiose1(){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+
+      // Fundo células
+      ctx.fillStyle = '#ffcccc';
+      ctx.fillRect(50, 50, 300, canvas.height - 100);
+      ctx.fillStyle = '#ccffff';
+      ctx.fillRect(canvas.width - 350, 50, 300, canvas.height - 100);
+
+      // Texto células
+      ctx.fillStyle = 'black';
+      ctx.font = '20px Arial';
+      ctx.fillText('Célula 1', 150, 90);
+      ctx.fillText('Célula 2', canvas.width - 250, 90);
+
+      // Linha placa equatorial
+      ctx.beginPath();
+      ctx.moveTo(50, canvas.height/2);
+      ctx.lineTo(canvas.width - 50, canvas.height/2);
+      ctx.strokeStyle = '#cc3366';
+      ctx.setLineDash([5,5]);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1;
+      ctx.fillStyle = '#cc3366';
+      ctx.font = '18px Arial';
+      ctx.fillText('Placa Equatorial', 60, canvas.height/2 - 15);
+
+      // Cromossomos
+      chromosomesMeiose1.forEach(c => {
+        ctx.fillStyle = c.color;
+        ctx.fillRect(c.x, c.y, c.width, c.height);
+        ctx.strokeStyle = 'black';
+        ctx.strokeRect(c.x, c.y, c.width, c.height);
+      });
+    }
+
+    // --- MEIOSE II ---
+    let chromosomesMeiose2 = [];
+    let draggingMeiose2Index = null;
+    let offsetMeiose2X = 0;
+    let offsetMeiose2Y = 0;
+
+    function resetMeiose2(){
+      chromosomesMeiose2 = [
+        {x: 150, y: canvas.height/2 - 100, width: 20, height: 80, color:'#cc0000', side:'left', dragging:false},
+        {x: 200, y: canvas.height/2 + 20, width: 20, height: 80, color:'#990000', side:'left', dragging:false},
+        {x: canvas.width - 170, y: canvas.height/2 - 100, width: 20, height: 80, color:'#0000cc', side:'right', dragging:false},
+        {x: canvas.width - 120, y: canvas.height/2 + 20, width: 20, height: 80, color:'#000099', side:'right', dragging:false},
+      ];
+      draggingMeiose2Index = null;
+      msgBox.style.display = 'block';
+      msgBox.innerText = '🎯 Meiose II: Arraste os cromossomos para os polos indicados.';
+    }
+
+    function drawMeiose2(){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+
+      // Fundo célula
+      ctx.fillStyle = '#f0f0ff';
+      ctx.fillRect(50, 0, canvas.width - 100, canvas.height);
+
+      // Polos
+      ctx.fillStyle = '#0044aa';
+      ctx.beginPath();
+      ctx.arc(poleMargin, canvas.height/2, poleRadius+2, 0, Math.PI*2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(canvas.width - poleMargin, canvas.height/2, poleRadius+2, 0, Math.PI*2);
+      ctx.fill();
+
+      // Texto polos
+      ctx.font = '16px Arial';
+      ctx.fillStyle = '#002266';
+      ctx.fillText('Polo esquerdo', poleMargin - 40, canvas.height/2 - 30);
+      ctx.fillText('Polo direito', canvas.width - poleMargin - 60, canvas.height/2 - 30);
+
+      // Cromossomos e fibras
+      chromosomesMeiose2.forEach(c => {
+        // Fibras
+        ctx.strokeStyle = '#006600';
+        ctx.beginPath();
+        const targetX = c.side === 'left' ? poleMargin : canvas.width - poleMargin;
+        ctx.moveTo(targetX, canvas.height/2);
+        ctx.lineTo(c.x + c.width/2, c.y + c.height/2);
+        ctx.stroke();
+
+        // Cromossomo
+        ctx.fillStyle = c.color;
+        ctx.fillRect(c.x, c.y, c.width, c.height);
+        ctx.strokeStyle = 'black';
+        ctx.strokeRect(c.x, c.y, c.width, c.height);
+      });
+    }
+
+    // Drag & Drop handler para todas fases com elementos arrastáveis
+    canvas.onmousedown = e => {
+      if(!currentPhase) return;
+      const pos = getMousePos(e);
+
+      if(currentPhase === 'metafase'){
+        draggingIndex = null;
+        for(let i=chromosomesMetafase.length-1; i>=0; i--){
+          const c = chromosomesMetafase[i];
+          if(pos.x >= c.x && pos.x <= c.x + c.width && pos.y >= c.y && pos.y <= c.y + c.height){
+            draggingIndex = i;
+            dragOffsetX = pos.x - c.x;
+            dragOffsetY = pos.y - c.y;
+            break;
+          }
+        }
+      } else if(currentPhase === 'anafase'){
+        draggingIndex = null;
+        for(let i=chromosomesAnafase.length-1; i>=0; i--){
+          const c = chromosomesAnafase[i];
+          if(pos.x >= c.x && pos.x <= c.x + c.width && pos.y >= c.y && pos.y <= c.y + c.height){
+            draggingIndex = i;
+            dragOffsetX = pos.x - c.x;
+            dragOffsetY = pos.y - c.y;
+            break;
+          }
+        }
+      } else if(currentPhase === 'telofase'){
+        draggingTelofaseIndex = null;
+        for(let i=telophaseNuclei.length-1; i>=0; i--){
+          const n = telophaseNuclei[i];
+          const dx = pos.x - n.x;
+          const dy = pos.y - n.y;
+          if(dx*dx + dy*dy <= n.radius*n.radius){
+            draggingTelofaseIndex = i;
+            offsetTelofaseX = pos.x - n.x;
+            offsetTelofaseY = pos.y - n.y;
+            break;
+          }
+        }
+      } else if(currentPhase === 'meiose1'){
+        draggingMeiose1Index = null;
+        for(let i=chromosomesMeiose1.length-1; i>=0; i--){
+          const c = chromosomesMeiose1[i];
+          if(pos.x >= c.x && pos.x <= c.x + c.width && pos.y >= c.y && pos.y <= c.y + c.height){
+            draggingMeiose1Index = i;
+            offsetMeioseX = pos.x - c.x;
+            offsetMeioseY = pos.y - c.y;
+            break;
+          }
+        }
+      } else if(currentPhase === 'meiose2'){
+        draggingMeiose2Index = null;
+        for(let i=chromosomesMeiose2.length-1; i>=0; i--){
+          const c = chromosomesMeiose2[i];
+          if(pos.x >= c.x && pos.x <= c.x + c.width && pos.y >= c.y && pos.y <= c.y + c.height){
+            draggingMeiose2Index = i;
+            offsetMeiose2X = pos.x - c.x;
+            offsetMeiose2Y = pos.y - c.y;
+            break;
+          }
+        }
+      }
+    };
+
+    canvas.onmouseup = e => {
+      draggingIndex = null;
+      draggingTelofaseIndex = null;
+      draggingMeiose1Index = null;
+      draggingMeiose2Index = null;
+      if(currentPhase === 'telofase') checkWinTelofase();
+      if(currentPhase === 'meiose1') checkWinMeiose1();
+      if(currentPhase === 'meiose2') checkWinMeiose2();
+    };
+
+    canvas.onmousemove = e => {
+      const pos = getMousePos(e);
+      if(currentPhase === 'metafase' && draggingIndex !== null){
+        const c = chromosomesMetafase[draggingIndex];
+        c.x = pos.x - dragOffsetX;
+        c.y = pos.y - dragOffsetY;
+      } else if(currentPhase === 'anafase' && draggingIndex !== null){
+        const c = chromosomesAnafase[draggingIndex];
+        c.x = pos.x - dragOffsetX;
+        c.y = pos.y - dragOffsetY;
+      } else if(currentPhase === 'telofase' && draggingTelofaseIndex !== null){
+        const n = telophaseNuclei[draggingTelofaseIndex];
+        n.x = pos.x - offsetTelofaseX;
+        n.y = pos.y - offsetTelofaseY;
+      } else if(currentPhase === 'meiose1' && draggingMeiose1Index !== null){
+        const c = chromosomesMeiose1[draggingMeiose1Index];
+        c.x = pos.x - offsetMeioseX;
+        c.y = pos.y - offsetMeioseY;
+      } else if(currentPhase === 'meiose2' && draggingMeiose2Index !== null){
+        const c = chromosomesMeiose2[draggingMeiose2Index];
+        c.x = pos.x - offsetMeiose2X;
+        c.y = pos.y - offsetMeiose2Y;
+      }
+    };
+
+    // Verificações vitória
+
+    function markPhaseComplete(phase){
+      gameProgress[phase] = true;
+      if(phase === 'metafase') document.getElementById('btnAnafase').disabled = false;
+      if(phase === 'anafase') document.getElementById('btnTelofase').disabled = false;
+      if(phase === 'telofase') document.getElementById('btnMeiose1').disabled = false;
+      if(phase === 'meiose1') document.getElementById('btnMeiose2').disabled = false;
+    }
+
+    // Check telofase: núcleos dentro das células
+    function checkWinTelofase(){
+      const cell1 = telophaseDaughterCells[0];
+      const cell2 = telophaseDaughterCells[1];
+      let allInside = true;
+      for(let i=0; i<telophaseNuclei.length; i++){
+        const n = telophaseNuclei[i];
+        const cell = n.targetCell === 0 ? cell1 : cell2;
+        if(n.x - n.radius < cell.x ||
+           n.x + n.radius > cell.x + cell.width ||
+           n.y - n.radius < cell.y ||
+           n.y + n.radius > cell.y + cell.height){
+          allInside = false;
+          break;
+        }
+      }
+      if(allInside){
+        alert("🎉 Telófase concluída! Pronto para a Meiose I!");
+        markPhaseComplete('telofase');
+        showMenu();
+      }
+    }
+
+    // Check meiose I: cromossomos dentro das células
+    function checkWinMeiose1(){
+      const cell1 = {x: 50, y: 50, width: 300, height: canvas.height - 100};
+      const cell2 = {x: canvas.width - 350, y: 50, width: 300, height: canvas.height - 100};
+      const inCell1 = chromosomesMeiose1.filter(c =>
+        c.x >= cell1.x && c.x + c.width <= cell1.x + cell1.width &&
+        c.y >= cell1.y && c.y + c.height <= cell1.y + cell1.height
+      );
+      const inCell2 = chromosomesMeiose1.filter(c =>
+        c.x >= cell2.x && c.x + c.width <= cell2.x + cell2.width &&
+        c.y >= cell2.y && c.y + c.height <= cell2.y + cell2.height
+      );
+
+      if(inCell1.length === 2 && inCell2.length === 2){
+        alert("🎉 Meiose I concluída! Pronto para a Meiose II!");
+        markPhaseComplete('meiose1');
+        showMenu();
+      }
+    }
+
+    // Check meiose II: cromossomos nos polos
+    function checkWinMeiose2(){
+      const leftPoleX = poleMargin;
+      const rightPoleX = canvas.width - poleMargin;
+      const snapDist = 40;
+
+      const allSnapped = chromosomesMeiose2.every(c => {
+        if(c.side === 'left') return Math.abs(c.x - leftPoleX) < snapDist;
+        else return Math.abs(c.x - rightPoleX) < snapDist;
+      });
+
+      if(allSnapped){
+        alert("🎉 Meiose II concluída! Parabéns, você completou o jogo!");
+        markPhaseComplete('meiose2');
+        showMenu();
+      }
+    }
+
+    // Menu e controle
+
+    function showMenu(){
+      currentPhase = null;
+      gameContainer.style.display = 'none';
+      gameMenu.style.display = 'flex';
+      msgBox.style.display = 'none';
+    }
+
+    function startGame(phase){
+      currentPhase = phase;
+      gameMenu.style.display = 'none';
+      gameContainer.style.display = 'block';
+      msgBox.style.display = 'block';
+
+      if(phase === 'metafase') resetMetafase();
+      else if(phase === 'anafase') resetAnafase();
+      else if(phase === 'telofase') resetTelofase();
+      else if(phase === 'meiose1') resetMeiose1();
+      else if(phase === 'meiose2') resetMeiose2();
+
+      loop();
+    }
+
+    function loop(){
+      if(!currentPhase) return;
+
+      if(currentPhase === 'metafase') drawMetafase();
+      else if(currentPhase === 'anafase') drawAnafase();
+      else if(currentPhase === 'telofase') drawTelofase();
+      else if(currentPhase === 'meiose1') drawMeiose1();
+      else if(currentPhase === 'meiose2') drawMeiose2();
+
+      requestAnimationFrame(loop);
+    }
+
+    document.getElementById('btnMetafase').onclick = () => startGame('metafase');
+    document.getElementById('btnAnafase').onclick = () => startGame('anafase');
+    document.getElementById('btnTelofase').onclick = () => startGame('telofase');
+    document.getElementById('btnMeiose1').onclick = () => startGame('meiose1');
+    document.getElementById('btnMeiose2').onclick = () => startGame('meiose2');
+
+    // Começa na tela de menu
+    showMenu();
+
+  </script>
+</body>
+</html>
